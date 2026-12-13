@@ -1,0 +1,587 @@
+
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arcade GO! 5.1</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080d1b;color:white;font-family:Arial,sans-serif}
+header{background:#121d36;padding:20px 5%;display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;border-bottom:1px solid #344365}
+.logo{font-size:30px;font-weight:900;color:#50eaff}
+.logo span{color:#ff52ce}
+input{background:#202d49;color:white;border:1px solid #52678e;border-radius:12px;padding:12px;font-size:16px;max-width:100%}
+main{max-width:1200px;margin:auto;padding:22px}
+h1{font-size:30px}
+.games{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:17px}
+.game{background:#172440;border:1px solid #34476e;border-radius:17px;overflow:hidden;cursor:pointer;transition:.2s}
+.game:hover{transform:translateY(-4px);border-color:#50eaff}
+.cover{height:125px;display:grid;place-items:center;font-size:65px;background:linear-gradient(135deg,#234b83,#712c86)}
+.game h3{margin:12px 14px 5px}
+.game p{margin:0 14px 15px;color:#b5c5df;font-size:13px}
+#player{display:none;margin-top:24px;padding:18px;background:#121d36;border:1px solid #34476e;border-radius:18px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+button{border:0;border-radius:10px;padding:11px 15px;background:#50eaff;color:#07101e;font-weight:bold;font-size:15px;cursor:pointer;margin:3px}
+button:active{transform:scale(.96)}
+#area{display:flex;flex-direction:column;align-items:center;gap:12px;margin:18px auto;min-height:250px}
+canvas{max-width:100%;height:auto;background:#080d19;border:2px solid #42577f;border-radius:12px;touch-action:none}
+.info{text-align:center;color:#b9c9e5;line-height:1.5}
+.controls{display:flex;justify-content:center;gap:7px;flex-wrap:wrap}
+.board{display:grid;gap:5px}
+.cell{width:55px;height:55px;background:#293b5d;border:1px solid #52678e;border-radius:8px;display:grid;place-items:center;font-size:22px;font-weight:bold;cursor:pointer}
+@media(max-width:500px){main{padding:13px}.cover{height:105px}.cell{width:43px;height:43px;font-size:18px}}
+</style>
+</head>
+<body>
+<header>
+ <div class="logo">ARCADE <span>GO!</span></div>
+ <input id="search" placeholder="🔎 Zoek een game..." autocomplete="off">
+</header>
+<main>
+ <h1>🎮 Kies je game</h1>
+ <p class="info">10 games. Eén website. Veel speelplezier!</p>
+ <div class="games" id="games"></div>
+ <section id="player">
+  <div class="top">
+   <h2 id="gameTitle">Game</h2>
+   <div>
+    <button id="restart">↻ Opnieuw</button>
+    <button id="back">✕ Terug</button>
+   </div>
+  </div>
+  <div id="area"></div>
+  <div class="info" id="help"></div>
+ </section>
+</main>
+<script>
+"use strict";
+
+const gameList=[
+ ["Turbo Racer","🏎️","Ontwijk het verkeer."],
+ ["Football Stars","⚽","Scoor penalty's."],
+ ["2048","🔢","Maak steeds grotere getallen."],
+ ["Galaxy Defender","🚀","Verdedig de ruimte."],
+ ["Tetris","🧱","Maak volledige rijen."],
+ ["Flappy Bird","🐤","Vlieg tussen de buizen."],
+ ["Minesweeper","💣","Vind de veilige vakjes."],
+ ["Memory Match","🧠","Zoek dezelfde plaatjes."],
+ ["Dino Runner","🦖","Spring over obstakels."],
+ ["Tic Tac Toe","❌","Versla de computer."]
+];
+
+const games=document.getElementById("games");
+const area=document.getElementById("area");
+const helpBox=document.getElementById("help");
+const player=document.getElementById("player");
+let current="",score=0,raf=0,timer=0,data={};
+
+function renderGames(){
+ games.innerHTML="";
+ gameList.forEach(g=>{
+  const card=document.createElement("div");
+  card.className="game";
+  card.dataset.name=g[0].toLowerCase();
+  card.innerHTML=`<div class="cover">${g[1]}</div><h3>${g[0]}</h3><p>${g[2]}</p>`;
+  card.addEventListener("click",()=>startGame(g[0]));
+  games.appendChild(card);
+ });
+}
+document.getElementById("search").addEventListener("input",e=>{
+ const q=e.target.value.toLowerCase();
+ document.querySelectorAll(".game").forEach(c=>{
+  c.style.display=c.dataset.name.includes(q)?"":"none";
+ });
+});
+
+function stop(){
+ cancelAnimationFrame(raf);
+ clearInterval(timer);
+ raf=0;timer=0;
+}
+function startGame(name){
+ stop();
+ current=name;score=0;data={};
+ player.style.display="block";
+ document.getElementById("gameTitle").textContent=name;
+ area.innerHTML="";
+ helpBox.textContent="";
+ player.scrollIntoView({behavior:"smooth"});
+ const funcs={
+  "Turbo Racer":race,
+  "Football Stars":football,
+  "2048":game2048,
+  "Galaxy Defender":galaxy,
+  "Tetris":tetris,
+  "Flappy Bird":flappy,
+  "Minesweeper":minesweeper,
+  "Memory Match":memory,
+  "Dino Runner":dino,
+  "Tic Tac Toe":tic
+ };
+ funcs[name]();
+}
+function restart(){if(current)startGame(current)}
+function back(){stop();current="";player.style.display="none"}
+document.getElementById("restart").onclick=restart;
+document.getElementById("back").onclick=back;
+function say(t){helpBox.textContent=t}
+function addButton(label,fn){
+ const b=document.createElement("button");
+ b.textContent=label;b.addEventListener("click",fn);
+ area.appendChild(b);return b;
+}
+function controls(items){
+ const d=document.createElement("div");d.className="controls";
+ items.forEach(item=>{
+  const b=document.createElement("button");
+  b.textContent=item[0];b.addEventListener("click",item[1]);d.appendChild(b);
+ });
+ area.appendChild(d);
+}
+function makeCanvas(w,h){
+ area.innerHTML="";
+ const c=document.createElement("canvas");
+ c.width=w;c.height=h;area.appendChild(c);
+ return [c,c.getContext("2d")];
+}
+function gameOver(message){
+ stop();
+ const h=document.createElement("h2");h.textContent=message;
+ area.appendChild(h);
+ const b=document.createElement("button");b.textContent="Opnieuw spelen";b.onclick=restart;
+ area.appendChild(b);
+}
+function scoreLabel(){say("Score: "+score)}
+
+/* 1. TURBO RACER */
+function race(){
+ const [c,x]=makeCanvas(360,480);
+ let car=155,obstacles=[],frame=0,alive=true;
+ function move(v){car=Math.max(65,Math.min(255,car+v))}
+ controls([["⬅️",()=>move(-35)],["➡️",()=>move(35)]]);
+ say("Gebruik de pijltjes of de knoppen om auto's te ontwijken.");
+ function loop(){
+  if(!alive)return;
+  frame++;
+  x.fillStyle="#151c2a";x.fillRect(0,0,360,480);
+  x.fillStyle="#343b49";x.fillRect(45,0,270,480);
+  x.strokeStyle="white";x.lineWidth=4;x.setLineDash([25,22]);
+  x.beginPath();x.moveTo(180,0);x.lineTo(180,480);x.stroke();x.setLineDash([]);
+  if(frame%48===0)obstacles.push({x:65+Math.floor(Math.random()*3)*85,y:-65});
+  x.fillStyle="#ffd13c";x.fillRect(car,390,38,65);
+  x.fillStyle="#73dfff";x.fillRect(car+6,400,26,18);
+  obstacles.forEach(o=>{
+   o.y+=5+Math.min(score/150,4);
+   x.fillStyle="#f04461";x.fillRect(o.x,o.y,38,65);
+   x.fillStyle="#ffc0c8";x.fillRect(o.x+6,o.y+8,26,16);
+  });
+  obstacles=obstacles.filter(o=>o.y<500);
+  if(obstacles.some(o=>o.y>340&&o.y<455&&Math.abs(o.x-car)<34)){
+   alive=false;gameOver("💥 Botsing! Score: "+score);return;
+  }
+  score++;if(frame%10===0)scoreLabel();
+  raf=requestAnimationFrame(loop);
+ }
+ loop();
+}
+
+/* 2. FOOTBALL STARS */
+function football(){
+ const [c,x]=makeCanvas(360,360);
+ let aim=0,shots=0,goals=0,finished=false;
+ function draw(){
+  x.fillStyle="#187b3c";x.fillRect(0,0,360,360);
+  x.strokeStyle="white";x.lineWidth=4;
+  x.strokeRect(65,20,230,120);x.strokeRect(125,20,110,55);
+  x.fillStyle="#eee";x.fillRect(65+115+aim,25,8,105);
+  x.fillStyle="#fff";x.beginPath();x.arc(180,290,13,0,7);x.fill();
+  x.fillStyle="white";x.font="19px Arial";x.fillText("Goals: "+goals+" / 5",12,340);
+  x.fillText("Pogingen: "+shots,220,340);
+ }
+ function shoot(){
+  if(finished)return;
+  shots++;
+  if(Math.random()>.25&&Math.abs(aim)<95)goals++;
+  draw();
+  if(shots>=5){finished=true;gameOver("⚽ Je scoorde "+goals+" van de 5!");}
+ }
+ controls([
+  ["⬅️",()=>{aim=Math.max(-100,aim-25);draw()}],
+  ["SCHIET ⚽",shoot],
+  ["➡️",()=>{aim=Math.min(100,aim+25);draw()}]
+ ]);
+ say("Richt met de pijlen en probeer vijf keer te scoren.");
+ draw();
+}
+
+/* 3. 2048 */
+function game2048(){
+ let board=Array(16).fill(0);
+ function addTile(){
+  const empty=board.map((v,i)=>v===0?i:-1).filter(i=>i>=0);
+  if(empty.length)board[empty[Math.floor(Math.random()*empty.length)]]=Math.random()<.9?2:4;
+ }
+ function draw(){
+  area.innerHTML="";
+  const grid=document.createElement("div");
+  grid.className="board";grid.style.gridTemplateColumns="repeat(4,65px)";
+  board.forEach(v=>{
+   const d=document.createElement("div");d.className="cell";
+   d.textContent=v||"";
+   const colors={2:"#657fa4",4:"#4e9f9b",8:"#c87945",16:"#bd5c65",32:"#a74c8d",64:"#8058b5",128:"#bc9d35",256:"#d1a42b",512:"#e5a72c",1024:"#e48b29",2048:"#ffcc33"};
+   d.style.background=v?(colors[v]||"#6655aa"):"#293957";
+   grid.appendChild(d);
+  });
+  area.appendChild(grid);
+  const s=document.createElement("p");s.textContent="Score: "+score;area.appendChild(s);
+  controls([
+   ["⬆️",()=>move("up")],["⬅️",()=>move("left")],
+   ["⬇️",()=>move("down")],["➡️",()=>move("right")]
+  ]);
+ }
+ function move(dir){
+  const before=board.join(",");
+  for(let n=0;n<4;n++){
+   let ids=[];
+   for(let i=0;i<4;i++){
+    if(dir==="left")ids.push(n*4+i);
+    if(dir==="right")ids.push(n*4+3-i);
+    if(dir==="up")ids.push(i*4+n);
+    if(dir==="down")ids.push((3-i)*4+n);
+   }
+   let vals=ids.map(i=>board[i]).filter(Boolean),out=[];
+   for(let i=0;i<vals.length;i++){
+    if(vals[i]===vals[i+1]){out.push(vals[i]*2);score+=vals[i]*2;i++}
+    else out.push(vals[i]);
+   }
+   while(out.length<4)out.push(0);
+   ids.forEach((id,i)=>board[id]=out[i]);
+  }
+  if(before!==board.join(","))addTile();
+  draw();
+  if(!board.includes(0))say("Geen lege vakjes meer! Score: "+score);
+ }
+ data.move2048=move;
+ addTile();addTile();draw();
+ say("Gebruik de pijltjestoetsen of de knoppen.");
+}
+
+/* 4. GALAXY DEFENDER */
+function galaxy(){
+ const [c,x]=makeCanvas(360,450);
+ let ship=160,bullets=[],enemies=[],frame=0,alive=true;
+ function move(v){ship=Math.max(5,Math.min(325,ship+v))}
+ function fire(){bullets.push({x:ship+14,y:390})}
+ controls([["⬅️",()=>move(-25)],["🚀 SCHIET",fire],["➡️",()=>move(25)]]);
+ say("Beweeg en schiet de vijandelijke ruimteschepen neer.");
+ function loop(){
+  if(!alive)return;frame++;
+  x.fillStyle="#050817";x.fillRect(0,0,360,450);
+  for(let i=0;i<35;i++){
+   x.fillStyle="#fff";x.fillRect((i*71)%360,(i*37+frame*2)%450,2,2);
+  }
+  if(frame%48===0)enemies.push({x:Math.random()*325,y:-25});
+  bullets.forEach(b=>b.y-=7);enemies.forEach(e=>e.y+=2.5);
+  x.fillStyle="#45eaff";x.fillRect(ship,400,30,30);
+  x.fillStyle="white";bullets.forEach(b=>x.fillRect(b.x,b.y,4,12));
+  x.fillStyle="#ff466b";enemies.forEach(e=>x.fillRect(e.x,e.y,25,22));
+  bullets.forEach(b=>enemies.forEach(e=>{
+   if(Math.abs(b.x-e.x)<24&&Math.abs(b.y-e.y)<22){e.y=500;b.y=-30;score++}
+  }));
+  bullets=bullets.filter(b=>b.y>0);enemies=enemies.filter(e=>e.y<470);
+  if(enemies.some(e=>e.y>375&&Math.abs(e.x-ship)<27)){
+   alive=false;gameOver("🚀 Game over! Score: "+score);return;
+  }
+  if(frame%10===0)scoreLabel();
+  raf=requestAnimationFrame(loop);
+ }
+ loop();
+}
+
+/* 5. TETRIS */
+function tetris(){
+ const [c,x]=makeCanvas(300,400);
+ const W=10,H=20;
+ let grid=Array.from({length:H},()=>Array(W).fill(0));
+ const shapes=[
+  [[1,1,1,1]],[[1,1],[1,1]],[[0,1,0],[1,1,1]],
+  [[1,0,0],[1,1,1]],[[0,0,1],[1,1,1]],
+  [[1,1,0],[0,1,1]],[[0,1,1],[1,1,0]]
+ ];
+ let piece,dead=false;
+ function spawn(){
+  const s=shapes[Math.floor(Math.random()*shapes.length)];
+  piece={s:s.map(r=>r.slice()),x:3,y:0};
+  if(hit(0,0)){dead=true;gameOver("🧱 Game over! Score: "+score)}
+ }
+ function hit(dx,dy){
+  return piece.s.some((row,y)=>row.some((v,z)=>{
+   if(!v)return false;
+   const xx=piece.x+z+dx,yy=piece.y+y+dy;
+   return xx<0||xx>=W||yy>=H||(yy>=0&&grid[yy][xx]);
+  }));
+ }
+ function draw(){
+  x.fillStyle="#080d19";x.fillRect(0,0,300,400);
+  grid.forEach((row,y)=>row.forEach((v,z)=>{if(v)block(z,y,"#50eaff")}));
+  piece.s.forEach((row,y)=>row.forEach((v,z)=>{if(v)block(piece.x+z,piece.y+y,"#ffca4b")}));
+ }
+ function block(a,b,color){
+  x.fillStyle=color;x.fillRect(a*30+1,b*20+1,28,18);
+ }
+ function down(){
+  if(dead)return;
+  if(!hit(0,1)){piece.y++}
+  else{
+   piece.s.forEach((row,y)=>row.forEach((v,z)=>{
+    if(v&&piece.y+y>=0)grid[piece.y+y][piece.x+z]=1;
+   }));
+   grid=grid.filter(row=>{
+    if(row.every(Boolean)){score+=100;return false}
+    return true;
+   });
+   while(grid.length<H)grid.unshift(Array(W).fill(0));
+   spawn();
+  }
+  draw();
+ }
+ function move(dx){if(!dead&&!hit(dx,0))piece.x+=dx;draw()}
+ function rotate(){
+  if(dead)return;
+  const old=piece.s;
+  piece.s=old[0].map((_,i)=>old.map(r=>r[i]).reverse());
+  if(hit(0,0))piece.s=old;
+  draw();
+ }
+ data.tetris={move,rotate,down};
+ controls([["⬅️",()=>move(-1)],["🔄",rotate],["⬇️",down],["➡️",()=>move(1)]]);
+ spawn();draw();timer=setInterval(down,650);
+ say("Pijlen bewegen. Omhoog draait het blok. Omlaag versnelt.");
+}
+
+/* 6. FLAPPY BIRD */
+function flappy(){
+ const [c,x]=makeCanvas(360,420);
+ let bird=180,velocity=0,pipes=[],frame=0,alive=true;
+ function flap(){velocity=-6}
+ c.addEventListener("pointerdown",flap);
+ controls([["🐤 VLIEG!",flap]]);
+ say("Tik op het speelveld of druk op spatie om te vliegen.");
+ function loop(){
+  if(!alive)return;
+  frame++;velocity+=.32;bird+=velocity;
+  if(frame%95===0)pipes.push({x:370,gap:130+Math.random()*100,passed:false});
+  x.fillStyle="#83d8ff";x.fillRect(0,0,360,420);
+  x.fillStyle="#ffe14c";x.beginPath();x.arc(75,bird,13,0,7);x.fill();
+  x.fillStyle="#269e54";
+  pipes.forEach(p=>{
+   p.x-=2.5;
+   x.fillRect(p.x,0,48,p.gap);
+   x.fillRect(p.x,p.gap+120,48,420-p.gap-120);
+   if(!p.passed&&p.x<62){p.passed=true;score++}
+  });
+  pipes=pipes.filter(p=>p.x>-50);
+  if(bird<0||bird>420||pipes.some(p=>
+   88>p.x&&62<p.x+48&&(bird-13<p.gap||bird+13>p.gap+120)
+  )){
+   alive=false;gameOver("🐤 Game over! Score: "+score);return;
+  }
+  if(frame%10===0)scoreLabel();
+  raf=requestAnimationFrame(loop);
+ }
+ loop();
+}
+
+/* 7. MINESWEEPER */
+function minesweeper(){
+ const N=8,M=10;
+ let bombs=new Set(),opened=new Set(),flags=new Set(),finished=false;
+ while(bombs.size<M)bombs.add(Math.floor(Math.random()*N*N));
+ function count(i){
+  const px=i%N,py=Math.floor(i/N);let n=0;
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+   const xx=px+dx,yy=py+dy;
+   if(xx>=0&&xx<N&&yy>=0&&yy<N&&bombs.has(yy*N+xx))n++;
+  }
+  return n;
+ }
+ function draw(show=false){
+  area.innerHTML="";
+  const grid=document.createElement("div");grid.className="board";
+  grid.style.gridTemplateColumns="repeat(8,36px)";
+  for(let i=0;i<N*N;i++){
+   const d=document.createElement("div");d.className="cell";
+   d.style.width="36px";d.style.height="36px";d.style.fontSize="16px";
+   d.textContent=flags.has(i)?"🚩":opened.has(i)?(bombs.has(i)?"💣":count(i)||""):(show&&bombs.has(i)?"💣":"");
+   d.style.background=opened.has(i)?"#50678b":"#293957";
+   d.addEventListener("click",()=>reveal(i));
+   d.addEventListener("contextmenu",e=>{
+    e.preventDefault();if(finished||opened.has(i))return;
+    if(flags.has(i))flags.delete(i);else flags.add(i);
+    draw();
+   });
+   grid.appendChild(d);
+  }
+  area.appendChild(grid);
+  const p=document.createElement("p");p.textContent="Veilige vakjes: "+opened.size+" / 54";area.appendChild(p);
+ }
+ function reveal(i){
+  if(finished||opened.has(i)||flags.has(i))return;
+  if(bombs.has(i)){finished=true;draw(true);gameOver("💣 Je raakte een mijn!");return}
+  opened.add(i);
+  if(count(i)===0){
+   const px=i%N,py=Math.floor(i/N);
+   for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+    const xx=px+dx,yy=py+dy;
+    if(xx>=0&&xx<N&&yy>=0&&yy<N){
+     const ni=yy*N+xx;
+     if(!opened.has(ni)&&!bombs.has(ni))reveal(ni);
+    }
+   }
+  }
+  draw();
+  if(opened.size===N*N-M){finished=true;gameOver("🎉 Je hebt alle mijnen ontweken!")}
+ }
+ say("Tik om vakjes te openen. Rechtsklik op een computer zet een vlag.");
+ draw();
+}
+
+/* 8. MEMORY MATCH */
+function memory(){
+ const faces=["🐶","🐱","🐸","🦊","🐼","🐵","🦁","🐧"];
+ const deck=[...faces,...faces].sort(()=>Math.random()-.5);
+ let opened=[],found=new Set(),locked=false;
+ function draw(){
+  area.innerHTML="";
+  const grid=document.createElement("div");grid.className="board";
+  grid.style.gridTemplateColumns="repeat(4,65px)";
+  deck.forEach((v,i)=>{
+   const d=document.createElement("div");d.className="cell";
+   d.textContent=found.has(i)||opened.includes(i)?v:"❔";
+   d.addEventListener("click",()=>flip(i));grid.appendChild(d);
+  });
+  area.appendChild(grid);
+  const p=document.createElement("p");p.textContent="Gevonden: "+found.size/2+" / 8";
+  area.appendChild(p);
+ }
+ function flip(i){
+  if(locked||found.has(i)||opened.includes(i))return;
+  opened.push(i);draw();
+  if(opened.length===2){
+   locked=true;
+   setTimeout(()=>{
+    if(deck[opened[0]]===deck[opened[1]]){
+     found.add(opened[0]);found.add(opened[1]);
+    }
+    opened=[];locked=false;draw();
+    if(found.size===16)gameOver("🧠 Gewonnen! Alle paren gevonden!");
+   },650);
+  }
+ }
+ say("Tik op kaartjes en vind de acht paren.");
+ draw();
+}
+
+/* 9. DINO RUNNER */
+function dino(){
+ const [c,x]=makeCanvas(360,260);
+ let y=180,velocity=0,obstacles=[],frame=0,alive=true;
+ function jump(){if(y>=179)velocity=-9}
+ c.addEventListener("pointerdown",jump);
+ controls([["⬆️ SPRING",jump]]);
+ say("Tik op het scherm of druk op spatie om te springen.");
+ function loop(){
+  if(!alive)return;
+  frame++;velocity+=.5;y+=velocity;
+  if(y>180){y=180;velocity=0}
+  if(frame%75===0)obstacles.push({x:370});
+  obstacles.forEach(o=>o.x-=4);
+  x.fillStyle="#d8efff";x.fillRect(0,0,360,260);
+  x.fillStyle="#33445b";x.fillRect(0,210,360,4);
+  x.fillStyle="#269e62";x.fillRect(55,y,30,30);
+  x.fillRect(76,y+8,15,7);
+  x.fillStyle="#e35a43";
+  obstacles.forEach(o=>{
+   x.fillRect(o.x,180,20,30);x.fillRect(o.x+5,168,10,14);
+  });
+  obstacles=obstacles.filter(o=>o.x>-30);
+  if(obstacles.some(o=>o.x<83&&o.x+20>55&&y+30>168)){
+   alive=false;gameOver("🦖 Game over! Score: "+score);return;
+  }
+  score++;if(frame%10===0)scoreLabel();
+  raf=requestAnimationFrame(loop);
+ }
+ loop();
+}
+
+/* 10. TIC TAC TOE */
+function tic(){
+ let board=Array(9).fill(""),finished=false;
+ const wins=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+ function winner(p){return wins.some(row=>row.every(i=>board[i]===p))}
+ function draw(message="Jij bent X. De computer is O."){
+  area.innerHTML="";
+  const grid=document.createElement("div");grid.className="board";
+  grid.style.gridTemplateColumns="repeat(3,70px)";
+  board.forEach((v,i)=>{
+   const d=document.createElement("div");d.className="cell";
+   d.style.width="70px";d.style.height="70px";d.textContent=v;
+   d.addEventListener("click",()=>play(i));grid.appendChild(d);
+  });
+  area.appendChild(grid);
+  const p=document.createElement("p");p.textContent=message;area.appendChild(p);
+ }
+ function play(i){
+  if(finished||board[i])return;
+  board[i]="X";
+  if(winner("X")){finished=true;draw("🎉 Jij hebt gewonnen!");return}
+  if(board.every(Boolean)){finished=true;draw("Gelijkspel!");return}
+  let empty=board.map((v,i)=>v?null:i).filter(i=>i!==null);
+  let move=empty.find(i=>{
+   board[i]="O";const w=winner("O");board[i]="";return w;
+  });
+  if(move===undefined)move=empty.find(i=>{
+   board[i]="X";const w=winner("X");board[i]="";return w;
+  });
+  if(move===undefined)move=empty[Math.floor(Math.random()*empty.length)];
+  board[move]="O";
+  if(winner("O")){finished=true;draw("🤖 De computer heeft gewonnen!")}
+  else if(board.every(Boolean)){finished=true;draw("Gelijkspel!")}
+  else draw();
+ }
+ say("Tik op een vakje om jouw X te plaatsen.");
+ draw();
+}
+
+/* TOETSENBORD */
+document.addEventListener("keydown",e=>{
+ if(!current||player.style.display==="none")return;
+ const k=e.key;
+ if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(k))e.preventDefault();
+ if(current==="2048"){
+  const dirs={ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right"};
+  if(dirs[k])data.move2048(dirs[k]);
+ }
+ if(current==="Turbo Racer"){
+  if(k==="ArrowLeft")data.moveRace?.(-25);
+  if(k==="ArrowRight")data.moveRace?.(25);
+ }
+ if(current==="Galaxy Defender"){
+  if(k==="ArrowLeft")data.moveGalaxy?.(-20);
+  if(k==="ArrowRight")data.moveGalaxy?.(20);
+  if(k===" ")data.fireGalaxy?.();
+ }
+ if(current==="Tetris"){
+  if(k==="ArrowLeft")data.tetris.move(-1);
+  if(k==="ArrowRight")data.tetris.move(1);
+  if(k==="ArrowDown")data.tetris.down();
+  if(k==="ArrowUp")data.tetris.rotate();
+ }
+ if(current==="Flappy Bird"&&k===" ")data.flap?.();
+ if(current==="Dino Runner"&&k===" ")data.jump?.();
+});
+renderGames();
+</script>
+</body>
+</html>
